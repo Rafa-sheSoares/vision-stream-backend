@@ -1,71 +1,97 @@
-# VisionStream Backend — Event-Driven Media Processing & Real-Time WSS Platform
+# VisionStream Backend
 
-A production-oriented, event-driven Node.js/TypeScript backend designed for **asynchronous AI image analysis**, **CQRS persistence**, **secure multi-hub WebSockets (WSS)**, and **full observability**.
-
-> Built as an evolved, standalone portfolio architecture applying Distributed Systems patterns: Clean Architecture, RabbitMQ Event Bus, Dual-Database CQRS (Outbox/Inbox), Redis Pub/Sub Backplane, TLS 1.2+ WSS, Circuit Breakers, and Prometheus/Grafana telemetry.
+**A simple, fast, and safe backend to analyze images with AI in the background.**
 
 ---
 
-## Architecture Overview
+## 1. What Problem Does This Project Solve?
+
+Imagine a user uploads a large photo to detect objects (like people, cars, or safety items).  
+Running Artificial Intelligence (AI) on an image takes a few seconds of heavy work.
+
+If a normal server tries to do everything in one step, **the user's screen freezes**. If 50 users send photos at the same time, the server can crash or time out.
+
+**VisionStream solves this by splitting fast work from slow work:**
+1. **Fast step (under 100ms):** Our API checks the file, saves it safely, puts a task in a queue, and replies right away: *"We got your image! Here is your tracking ID."* (`HTTP 202 Accepted`).
+2. **Background step:** A separate AI worker picks the task from the queue and finds the objects at its own pace.
+3. **Live update:** As soon as the AI finishes, our WebSocket hub sends a live message to the user, and a fast cache (CDN) delivers the final image.
+
+---
+
+## 2. How the System Works (Step by Step)
 
 ```mermaid
 flowchart LR
-    Client["Web / Mobile Client"]
-    API["Express 5 API\n(Clean Architecture · Zod · Helmet)"]
-    RMQ["RabbitMQ\n(Durable Queues + Retry + DLQ)"]
-    AI["AI Worker\n(Local YOLOS / ONNX · Circuit Breaker)"]
-    WDB[("PostgreSQL Write\nCommands + Outbox")]
-    SYNC["CQRS Sync Worker\n(Idempotent Inbox)"]
-    RDB[("PostgreSQL Read\nFast Query Projections")]
-    S3[("MinIO S3 + Nginx Cache")]
-    WSS1["WSS Hub 1 (:3443)"]
-    WSS2["WSS Hub 2 (:3444)"]
-    Redis[("Redis 7\nPub/Sub Backplane + JWT Denylist")]
-    Obs["Winston JSON + Prometheus + Grafana"]
+    User["User / Web App"]
+    API["Backend API\n(Node.js + Express)"]
+    S3[("MinIO Storage\n+ Nginx Cache")]
+    Queue["RabbitMQ\n(Task Queue)"]
+    AI["AI Worker\n(Local Object Detection)"]
+    WriteDB[("PostgreSQL Write\n(Save Changes)")]
+    ReadDB[("PostgreSQL Read\n(Fast Search)")]
+    WSS["WebSocket Hubs\n(3443 / 3444)"]
+    Redis[("Redis\n(Sync Hubs)")]
 
-    Client -->|"POST /api/v1/media (202 Accepted)"| API
+    User -->|"1. Send image"| API
+    API -->|"2. Reply 202 + ID"| User
     API --> S3
-    API --> WDB
-    API --> RMQ
-    RMQ --> AI
+    API --> WriteDB
+    API -->|"3. Add job"| Queue
+    Queue -->|"4. Process image"| AI
     AI --> S3
-    AI --> RMQ
-    RMQ --> SYNC
-    SYNC --> RDB
-    RMQ --> WSS1
-    Client <-->|"WSS (TLS 1.2+ · JWT RBAC · Anti-CSWSH)"| WSS1
-    Client -.->|"Auto Failover (Backoff)"| WSS2
-    WSS1 <--> Redis
-    WSS2 <--> Redis
-    API -.-> Obs
-    WSS1 -.-> Obs
+    AI --> Queue
+    Queue --> ReadDB
+    Queue --> WSS
+    WSS <--> Redis
+    WSS -->|"5. Live update"| User
+    S3 -->|"6. Fast download"| User
 ```
 
 ---
 
-## Core Engineering Highlights
+## 3. Documentation Map
 
-* **Non-Blocking Ingestion:** `POST /api/v1/media` validates binary file signatures (`file-type`), persists to object storage, records Outbox events, and returns `HTTP 202 Accepted` immediately.
-* **Event-Driven AI Pipeline:** RabbitMQ decouples ingestion from heavy CPU/ONNX object detection, with exponential backoff retries, Dead Letter Queues (DLQ), and Circuit Breakers.
-* **CQRS with Eventual Consistency:** Dedicated `write` and `read` PostgreSQL databases synchronized via an idempotent Inbox worker (`FOR UPDATE SKIP LOCKED` + version control).
-* **Hardened Real-Time WebSockets (WSS):**
-  * Mandatory `TLS 1.2+` encryption.
-  * Signed JWT authentication (`sub`, `role`, `permissions`, `exp`) + Redis token denylist.
-  * Origin validation (anti-CSWSH), per-IP DoS connection/handshake rate limiting, `maxPayload`, and heartbeat monitoring.
-  * Horizontal scaling across multiple hubs via **Redis Pub/Sub Backplane** with automatic client failover.
-* **Contract-First & Observability:** AsyncAPI contract validated in GitHub Actions CI, structured Winston JSON logs (zero credential leakage), and Prometheus `/metrics` telemetry.
+All project documents are written in clear, simple English and organized in `docs/`:
+
+### Planning (`docs/planning/`)
+* [Use Cases](docs/planning/use-cases.md) — What a user can do in the system.
+* [Functional Requirements](docs/planning/functional-requirements.md) — Rules and features the system delivers.
+* [Non-Functional Requirements](docs/planning/non-functional-requirements.md) — Speed, safety, and reliability goals.
+
+### Architecture (`docs/architecture/`)
+* [C4 Diagrams](docs/architecture/c4-diagrams.md) — Big-picture to code-level visual maps.
+* [Sync vs. Async Communication](docs/architecture/communication-sync-vs-async.md) — When we wait and when we use queues or WebSockets.
+* [Services & Domains](docs/architecture/services-and-domains.md) — Modules and Clean Architecture folders.
+* [Data Model (ER & CQRS)](docs/architecture/data-model-er-and-cqrs.md) — Tables and why we split Write and Read databases.
+* [Resilience & Observability](docs/architecture/resilience-and-observability.md) — How the system recovers from errors and tracks health (Winston, Prometheus, Grafana).
+
+### Architecture Decision Records (`docs/architecture/adr/`)
+Short documents explaining **why** we chose each technical solution:
+* [ADR-001: Message Broker (RabbitMQ & Redis)](docs/architecture/adr/ADR-001-message-broker.md)
+* [ADR-002: Initial Scope & System Boundaries](docs/architecture/adr/ADR-002-initial-scope-and-boundaries.md)
+* [ADR-003: Persistence Strategy (CQRS + Outbox/Inbox)](docs/architecture/adr/ADR-003-persistence-strategy-cqrs.md)
+* [ADR-004: Repository Structure & Clean Architecture](docs/architecture/adr/ADR-004-repository-and-clean-architecture.md)
+* [ADR-005: Testing & CI/CD Strategy](docs/architecture/adr/ADR-005-testing-and-ci-strategy.md)
+* [ADR-006: Language (TypeScript) & Local AI](docs/architecture/adr/ADR-006-language-and-local-ai.md)
+* [ADR-007: Object Storage & CDN Caching](docs/architecture/adr/ADR-007-storage-and-cdn-caching.md)
+* [ADR-008: Authentication, RBAC & WebSocket Security](docs/architecture/adr/ADR-008-authentication-rbac-and-wss-security.md)
+* [ADR-009: Shared Contracts (AsyncAPI) & Observability](docs/architecture/adr/ADR-009-contracts-and-observability.md)
 
 ---
 
-## Portfolio Evolution Roadmap
+## 4. Planned Folder Structure (`src/`)
 
-- [x] Architecture blueprint, Mermaid diagrams & resilience decision matrix (`docs/architecture.md`)
-- [x] GitHub Actions CI workflow (`build`, `test` with `c8`, `validate` AsyncAPI)
-- [ ] Clean Architecture API + Projects & Users CRUD (PostgreSQL + Zod)
-- [ ] JWT RS256/HS256 Auth + RBAC + Anti-CSWSH Origin Validation
-- [ ] RabbitMQ → WSS Hub real-time bridge + Circuit Breaker (`opossum`)
-- [ ] Docker Compose with Prometheus + pre-built Grafana dashboard
-- [ ] React/Vite live demo frontend (drag-and-drop upload + real-time WSS status)
+```text
+vision-stream-backend/
+├── docs/                  # Planning, Architecture, Diagrams, and ADRs
+├── src/
+│   ├── presentation/      # HTTP routes, input validation, security headers
+│   ├── application/       # Use cases (Commands and Queries)
+│   ├── domain/            # Core business rules and interfaces (no external libs)
+│   ├── infrastructure/    # PostgreSQL, RabbitMQ, MinIO, AI, WSS, Redis
+│   └── shared/            # Structured logs (Winston) and metrics (Prometheus)
+└── tests/                 # Unit, integration, and end-to-end tests
+```
 
 ---
 
