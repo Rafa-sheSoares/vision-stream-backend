@@ -1,0 +1,187 @@
+asyncapi: 2.6.0
+info:
+  title: VisionStream Real-Time WebSocket & Event Bus API
+  version: 1.0.0
+  description: >
+    Asynchronous event contract for VisionStream. Covers internal CQRS domain events
+    and the hardened real-time WebSocket channel (/ws) protected by JWT authentication,
+    Origin allowlisting (anti-CSWSH), and per-IP DoS connection/message limits.
+
+servers:
+  local:
+    url: ws://localhost:3000
+    protocol: ws
+    description: Local development WebSocket server (use wss:// behind TLS in production)
+
+channels:
+  /ws:
+    description: >
+      Authenticated real-time notification and control channel.
+      Requires header `Authorization: Bearer <JWT>` (query-string tokens are rejected with HTTP 400)
+      and an allowed `Origin` header (disallowed origins are rejected with HTTP 403).
+    subscribe:
+      summary: Server-to-client real-time frames
+      message:
+        oneOf:
+          - $ref: '#/components/messages/WelcomeFrame'
+          - $ref: '#/components/messages/MediaProcessedFrame'
+          - $ref: '#/components/messages/ProcessingErrorFrame'
+          - $ref: '#/components/messages/PongFrame'
+    publish:
+      summary: Client-to-server control actions (rate-limited, max 16 KiB payload)
+      message:
+        oneOf:
+          - $ref: '#/components/messages/PingCommand'
+          - $ref: '#/components/messages/SubscribeProjectCommand'
+          - $ref: '#/components/messages/AdminBroadcastCommand'
+
+components:
+  messages:
+    WelcomeFrame:
+      name: WelcomeFrame
+      payload:
+        type: object
+        required: [type, userId, role, permissions, timestamp]
+        properties:
+          type:
+            type: string
+            const: welcome
+          userId:
+            type: string
+            format: uuid
+          role:
+            type: string
+            enum: [admin, analyst, viewer]
+          permissions:
+            type: array
+            items:
+              type: string
+          timestamp:
+            type: string
+            format: date-time
+
+    MediaProcessedFrame:
+      name: MediaProcessedFrame
+      payload:
+        type: object
+        required: [type, event]
+        properties:
+          type:
+            type: string
+            const: domain_event
+          event:
+            type: object
+            properties:
+              eventId:
+                type: string
+                format: uuid
+              eventType:
+                type: string
+                const: MediaProcessed
+              correlationId:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+              data:
+                type: object
+                properties:
+                  mediaId:
+                    type: string
+                    format: uuid
+                  projectId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    const: PROCESSED
+                  svgUrl:
+                    type: string
+                  detectionsCount:
+                    type: integer
+                  modelUsed:
+                    type: string
+
+    ProcessingErrorFrame:
+      name: ProcessingErrorFrame
+      payload:
+        type: object
+        required: [type, event]
+        properties:
+          type:
+            type: string
+            const: domain_event
+          event:
+            type: object
+            properties:
+              eventId:
+                type: string
+                format: uuid
+              eventType:
+                type: string
+                const: ProcessingError
+              correlationId:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+              data:
+                type: object
+                properties:
+                  mediaId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    const: ERROR
+                  reason:
+                    type: string
+                  attempts:
+                    type: integer
+
+    PongFrame:
+      name: PongFrame
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: pong
+          timestamp:
+            type: string
+            format: date-time
+
+    PingCommand:
+      name: PingCommand
+      payload:
+        type: object
+        required: [action]
+        properties:
+          action:
+            type: string
+            const: ping
+
+    SubscribeProjectCommand:
+      name: SubscribeProjectCommand
+      payload:
+        type: object
+        required: [action]
+        properties:
+          action:
+            type: string
+            const: subscribe_project
+          projectId:
+            type: string
+            format: uuid
+
+    AdminBroadcastCommand:
+      name: AdminBroadcastCommand
+      payload:
+        type: object
+        required: [action, message]
+        properties:
+          action:
+            type: string
+            const: admin_broadcast
+          message:
+            type: string
