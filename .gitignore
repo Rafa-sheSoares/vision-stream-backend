@@ -6,3 +6,5 @@ reports/
 .cache/
 certs/local/
 *.log
+.agents/
+
