@@ -18,7 +18,7 @@ class VisionStreamClient:
         self.token = token
         self._session = requests.Session()
         host = urlparse(self.base_url).hostname or ""
-        if host in ("localhost", "127.0.0.1", "::1"):
+        if host in ("localhost", "127.0.0.1", "::1") or "." not in host:
             self._session.trust_env = False
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:

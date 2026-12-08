@@ -24,13 +24,32 @@
 
 ---
 
-## 2. Quick Start (Run Locally)
+## 2. Quick Start
 
-### Prerequisites
+### Option A — Run Everything in One Command (Docker Compose)
+
+```bash
+docker compose up --build
+```
+
+Once the containers are healthy:
+- **Streamlit Control Plane:** `http://localhost:8501`
+- **Backend REST API & Health:** `http://localhost:3000/health`
+- **Prometheus Metrics:** `http://localhost:3000/metrics`
+- **Hardened WebSocket Endpoint:** `ws://localhost:3000/ws`
+
+To stop the stack:
+```bash
+docker compose down
+```
+
+### Option B — Run Locally Without Docker
+
+#### Prerequisites
 - **Node.js** `>= 20`
 - **Python** `>= 3.11`
 
-### Step 1 — Start the Backend API & WebSocket Server (Port `3000`)
+#### Step 1 — Start the Backend API & WebSocket Server (Port `3000`)
 
 ```bash
 npm install

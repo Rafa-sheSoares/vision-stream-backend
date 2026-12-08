@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.venv
+__pycache__
+*.pyc
+.git
+.gitignore
+.agents
+*.log
+tests
+docs
