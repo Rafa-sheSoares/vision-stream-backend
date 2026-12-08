@@ -1,10 +1,14 @@
 import { Router, type RequestHandler } from "express";
-import { Counter, Histogram, Registry, collectDefaultMetrics } from "prom-client";
+import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from "prom-client";
 
 export interface MetricsCollector {
   registry: Registry;
   recordHttpMiddleware: RequestHandler;
   metricsRouter: Router;
+  mediaUploadsTotal: Counter<"mime_type">;
+  aiJobsTotal: Counter<"outcome">;
+  circuitBreakerStateGauge: Gauge;
+  activeWsConnectionsGauge: Gauge;
 }
 
 export function createMetricsCollector(prefix = "visionstream_"): MetricsCollector {
@@ -27,6 +31,32 @@ export function createMetricsCollector(prefix = "visionstream_"): MetricsCollect
     help: "HTTP request latency in seconds",
     labelNames: ["method", "route", "status_code"] as const,
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+    registers: [registry]
+  });
+
+  const mediaUploadsTotal = new Counter({
+    name: `${prefix}media_uploads_total`,
+    help: "Total validated binary media uploads accepted",
+    labelNames: ["mime_type"] as const,
+    registers: [registry]
+  });
+
+  const aiJobsTotal = new Counter({
+    name: `${prefix}ai_jobs_total`,
+    help: "Total AI vision worker job outcomes",
+    labelNames: ["outcome"] as const,
+    registers: [registry]
+  });
+
+  const circuitBreakerStateGauge = new Gauge({
+    name: `${prefix}circuit_breaker_state`,
+    help: "AI worker circuit breaker state (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
+    registers: [registry]
+  });
+
+  const activeWsConnectionsGauge = new Gauge({
+    name: `${prefix}ws_active_connections`,
+    help: "Current active authenticated WebSocket connections",
     registers: [registry]
   });
 
@@ -62,6 +92,10 @@ export function createMetricsCollector(prefix = "visionstream_"): MetricsCollect
   return {
     registry,
     recordHttpMiddleware,
-    metricsRouter
+    metricsRouter,
+    mediaUploadsTotal,
+    aiJobsTotal,
+    circuitBreakerStateGauge,
+    activeWsConnectionsGauge
   };
 }
